@@ -1,4 +1,3 @@
-
 # Ellie Voice Assistant
 
 A simple voice-controlled virtual assistant built with Python that can perform various tasks through voice commands.

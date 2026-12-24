@@ -1,21 +1,19 @@
 import pyttsx3
 import speech_recognition as sr
-import time
 import datetime
+import re
 import threading
 import queue
 import webbrowser
-import pythoncom
 
 try:
-    import pywhatkit
-    has_pywhatkit = True
-except Exception:
-    pywhatkit = None
-    has_pywhatkit = False
+    import pythoncom  # Windows only, needed to use SAPI5 from a thread
+except ImportError:
+    pythoncom = None
 
 
 recognizer = sr.Recognizer()
+
 
 def create_engine():
     try:
@@ -39,29 +37,39 @@ def create_engine():
     return eng
 
 
-engine = create_engine()
-
-#speech engine 
+# speech engine
 speech_queue = queue.Queue()
 
-def speech_worker():
-    pythoncom.CoInitialize()  
 
-    global engine
+def speech_worker():
+    """Speak queued text until None is received.
+
+    The engine is created here because SAPI5 objects belong to the thread
+    that creates them.
+    """
+    if pythoncom:
+        pythoncom.CoInitialize()
+
+    engine = None
     while True:
         text = speech_queue.get()
-        if text is None:
-            break
         try:
+            if text is None:
+                break
+            if engine is None:
+                engine = create_engine()
             engine.say(text)
             engine.runAndWait()
         except Exception as e:
             print(f"[SPEECH THREAD ERROR] {e}")
-            engine = create_engine()
+            engine = None  # recreate it for the next phrase
+        finally:
+            # lets speech_queue.join() know this phrase is finished
+            speech_queue.task_done()
 
-    pythoncom.CoUninitialize()
-
-
+    engine = None
+    if pythoncom:
+        pythoncom.CoUninitialize()
 
 
 def speak(text):
@@ -69,11 +77,9 @@ def speak(text):
     speech_queue.put(text)
 
 
-# Initial greeting
 def listen():
-    # ensure any queued speech finishes before listening
-    while not speech_queue.empty():
-        time.sleep(0.05)
+    # wait until everything has been spoken, so Ellie doesn't hear itself
+    speech_queue.join()
 
     with sr.Microphone() as source:
         print("Listening...")
@@ -104,24 +110,46 @@ def setup_mic():
         print("Calibration complete")
 
 
-def handle_command(command):
+def has_word(command, *words):
+    """Return True if any of the words appears as a whole word."""
+    return any(re.search(rf"\b{re.escape(word)}\b", command) for word in words)
 
+
+def play_on_youtube(topic, error_message):
+    try:
+        # imported here because it is optional and needs internet to load
+        import pywhatkit
+    except Exception as e:
+        speak("pywhatkit is not available. Cannot use YouTube.")
+        print(f"pywhatkit import error: {e}")
+        return
+
+    try:
+        pywhatkit.playonyt(topic)
+    except Exception as e:
+        speak(error_message)
+        print(f"pywhatkit error: {e}")
+
+
+def handle_command(command):
+    """Run a command. Returns False when the assistant should stop."""
     if command is None:
         print("No command received")
         return True
 
     print(f"Processing command: {command}")
 
-    if "hello" in command:
-        speak("Hello! How can I help you?")
+    # "search" and "play" come first: the rest of the phrase is free text
+    # and may contain words used by other commands ("play hello by adele")
+    if command.startswith("search "):
+        topic = command[len("search "):].strip()
+        speak(f"Searching YouTube for {topic}")
+        play_on_youtube(topic, "Failed to search YouTube")
 
-    elif "time" in command:
-        current_time = datetime.datetime.now().strftime("%I:%M %p")
-        speak(f"The time is {current_time}")
-
-    elif "bye" in command:
-        speak("Goodbye!")
-        return False
+    elif command.startswith("play "):
+        song = command[len("play "):].strip()
+        speak(f"Playing {song}")
+        play_on_youtube(song, "Failed to play the requested song")
 
     elif "open youtube" in command:
         speak("Opening YouTube")
@@ -131,31 +159,16 @@ def handle_command(command):
         speak("Opening Google")
         webbrowser.open("https://google.com")
 
+    elif has_word(command, "time"):
+        current_time = datetime.datetime.now().strftime("%I:%M %p")
+        speak(f"The time is {current_time}")
 
-    elif command.startswith("search "):
-        topic = command.replace("search", "").strip()
-        speak(f"Searching YouTube for {topic}")
-        if has_pywhatkit:
-            try:
-                pywhatkit.playonyt(topic)
-            except Exception as e:
-                speak("Failed to search YouTube")
-                print(f"pywhatkit error: {e}")
-        else:
-            speak("pywhatkit is not installed. Cannot search YouTube.")
+    elif has_word(command, "bye", "goodbye"):
+        speak("Goodbye!")
+        return False
 
-
-    elif command.startswith("play "):
-        song = command.replace("play", "").strip()
-        speak(f"Playing {song}")
-        if has_pywhatkit:
-            try:
-                pywhatkit.playonyt(song)
-            except Exception as e:
-                speak("Failed to play the requested song")
-                print(f"pywhatkit error: {e}")
-        else:
-            speak("pywhatkit is not installed. Cannot play music.")
+    elif has_word(command, "hello"):
+        speak("Hello! How can I help you?")
 
     else:
         speak("I didn't understand that")
@@ -163,29 +176,25 @@ def handle_command(command):
     return True
 
 
+def main():
+    setup_mic()
 
-setup_mic()
+    speaker = threading.Thread(target=speech_worker, daemon=True)
+    speaker.start()
+
+    speak("Hello Master, I'm Ellie your assistant")
+    speak("Hello, my name is Ellie.")
+    speak("I am a virtual assistant.")
+    speak("Assistant activated.")
+
+    running = True
+    while running:
+        running = handle_command(listen())
+
+    # let the speech thread finish talking before exiting
+    speech_queue.put(None)
+    speaker.join()
 
 
-try:
-    engine.say("Hello Master, I'm Ellie your assistant")
-    engine.runAndWait()
-    print("Direct TTS test succeeded")
-except Exception as e:
-    print(f"Direct TTS test failed: {e}")
-
-# start background speaker thread
-threading.Thread(target=speech_worker, daemon=True).start()
-
-# initial greetings (use queued speech)
-speak("Hello, my name is Ellie.")
-speak("I am a virtual assistant.")
-speak("Assistant activated.")
-
-running = True
-while running:
-    command = listen()
-    running = handle_command(command)
-
-# Stop the speech thread
-speech_queue.put(None)
+if __name__ == "__main__":
+    main()

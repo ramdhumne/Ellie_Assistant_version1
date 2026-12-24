@@ -22,6 +22,8 @@ A simple voice-controlled virtual assistant built with Python that can perform v
 
 - `pyttsx3` - Text-to-speech engine
 - `speech_recognition` - Speech recognition using Google Speech API
+- `PyAudio` - Microphone access
+- `pywin32` - Windows speech support
 - `pywhatkit` - YouTube integration (optional)
 
 ## Installation
@@ -33,20 +35,16 @@ A simple voice-controlled virtual assistant built with Python that can perform v
    ```
 3. Activate the virtual environment:
    - Windows: `.venv\Scripts\activate`
-4. Install required packages:
+4. Install the packages, from the repository's root folder:
    ```bash
-   pip install pyttsx3 speech_recognition
-   ```
-5. For YouTube functionality, install pywhatkit:
-   ```bash
-   pip install pywhatkit
+   pip install -r requirements.txt
    ```
 
 ## Usage
 
-1. Run the assistant:
+1. Run the assistant, from the repository's root folder:
    ```bash
-   python assistant.py
+   python ML_Project/assistant.py
    ```
 
 2. The assistant will greet you and start listening for commands.
@@ -66,6 +64,15 @@ A simple voice-controlled virtual assistant built with Python that can perform v
 - Make sure your microphone is properly configured and not muted.
 - The assistant is designed for Windows and uses the SAPI5 voice engine.
 - pywhatkit is optional - if not installed, YouTube search/play features will be disabled.
+
+## Tests
+
+The tests need no microphone or speakers:
+
+```bash
+pip install pytest
+pytest
+```
 
 ## Troubleshooting
 
